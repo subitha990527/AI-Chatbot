@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0f172a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+
+/* Markdown styling */
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3 {
+  font-weight: 600;
+  margin-top: 1.2rem;
+  margin-bottom: 0.7rem;
+}
+
+.markdown-content h2 {
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid #334155;
+}
+
+.markdown-content h3 {
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid #334155;
+}
+
+.markdown-content p {
+  margin-bottom: 0.8rem;
+  line-height: 1.7;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+  margin: 0.8rem 0;
+  padding-left: 1.5rem;
+}
+
+.markdown-content li {
+  margin-bottom: 0.4rem;
+}
