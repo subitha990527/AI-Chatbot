@@ -4,11 +4,37 @@ const { MongoClient, ObjectId } = require("mongodb");
 const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
+const bcrypt = require("bcrypt");
+const jwt = require("jsonwebtoken");
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
+
+// Authentication middleware
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers.authorization;
+  const token = authHeader?.split(" ")[1];
+
+  if (!token) {
+    return res.status(401).json({
+      message: "Authentication required",
+    });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    req.userId = decoded.userId;
+
+    next();
+  } catch (error) {
+    return res.status(403).json({
+      message: "Invalid or expired token",
+    });
+  }
+}
 
 async function startServer() {
 
@@ -21,15 +47,156 @@ async function startServer() {
 
     // Get conversations collection
     const conversationsCollection = db.collection("conversations");
+    const usersCollection = db.collection("users");
+
+    // Ensure each email address is unique
+    await usersCollection.createIndex({ email: 1 }, { unique: true });
 
     console.log("MongoDB connected successfully!");
 
 
+    // User signup API
+    app.post("/api/auth/signup", async (req, res) => {
+      try {
+        const { name, email, password } = req.body;
+
+        // Validate input
+        if (!name?.trim() || !email?.trim() || !password) {
+          return res.status(400).json({
+            message: "All fields are required",
+          });
+        }
+
+        if (password.length < 8) {
+          return res.status(400).json({
+            message: "Password must be at least 8 characters long",
+          });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Check whether the email already exists
+        const existingUser = await usersCollection.findOne({
+          email: normalizedEmail,
+        });
+
+        if (existingUser) {
+          return res.status(409).json({
+            message: "Email is already registered",
+          });
+        }
+
+        // Hash the password
+        const hashedPassword = await bcrypt.hash(password, 12);
+
+        // Save the new user
+        const result = await usersCollection.insertOne({
+          name: name.trim(),
+          email: normalizedEmail,
+          password: hashedPassword,
+          createdAt: new Date(),
+        });
+
+        // Generate JWT token
+        const token = jwt.sign(
+          { userId: result.insertedId.toString() },
+          process.env.JWT_SECRET,
+          { expiresIn: "1d" }
+        );
+
+        res.status(201).json({
+          message: "Account created successfully",
+          token,
+          user: {
+            id: result.insertedId,
+            name: name.trim(),
+            email: normalizedEmail,
+          },
+        });
+      } catch (error) {
+        console.error("Signup error:", error);
+
+        if (error.code === 11000) {
+          return res.status(409).json({
+            message: "Email is already registered",
+          });
+        }
+
+        res.status(500).json({
+          message: "Unable to create account",
+        });
+      }
+    });
+
+
+    // User login API
+    app.post("/api/auth/login", async (req, res) => {
+      try {
+        const { email, password } = req.body;
+
+        // Validate input
+        if (!email?.trim() || !password) {
+          return res.status(400).json({
+            message: "Email and password are required",
+          });
+        }
+
+        const normalizedEmail = email.trim().toLowerCase();
+
+        // Find user by email
+        const user = await usersCollection.findOne({
+          email: normalizedEmail,
+        });
+
+        if (!user) {
+          return res.status(401).json({
+            message: "Invalid email or password",
+          });
+        }
+
+        // Compare password with stored hash
+        const isPasswordValid = await bcrypt.compare(
+          password,
+          user.password
+        );
+
+        if (!isPasswordValid) {
+          return res.status(401).json({
+            message: "Invalid email or password",
+          });
+        }
+
+        // Generate JWT token
+        const token = jwt.sign(
+          { userId: user._id.toString() },
+          process.env.JWT_SECRET,
+          { expiresIn: "1d" }
+        );
+
+        res.status(200).json({
+          message: "Login successful",
+          token,
+          user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+          },
+        });
+      } catch (error) {
+        console.error("Login error:", error);
+
+        res.status(500).json({
+          message: "Unable to login",
+        });
+      }
+    });
+
+
     // Get all saved conversations
-    app.get("/api/conversations", async (req, res) => {
+    app.get("/api/conversations", authenticateToken, async (req, res) => {
       try {
         const conversations = await conversationsCollection
-          .find({})
+          .find({ userId: new ObjectId(req.userId) })
           .sort({ updatedAt: -1 })
           .project({
             title: 1,
@@ -50,7 +217,7 @@ async function startServer() {
 
 
     // Get a single conversation by ID
-    app.get("/api/conversations/:id", async (req, res) => {
+    app.get("/api/conversations/:id", authenticateToken, async (req, res) => {
       try {
         const { id } = req.params;
 
@@ -62,6 +229,7 @@ async function startServer() {
 
         const conversation = await conversationsCollection.findOne({
           _id: new ObjectId(id),
+          userId: new ObjectId(req.userId),
         });
 
         if (!conversation) {
@@ -82,7 +250,7 @@ async function startServer() {
 
 
     // Delete a conversation
-    app.delete("/api/conversations/:id", async (req, res) => {
+    app.delete("/api/conversations/:id", authenticateToken, async (req, res) => {
       try {
         const { id } = req.params;
 
@@ -92,6 +260,7 @@ async function startServer() {
 
         const result = await db.collection("conversations").deleteOne({
           _id: new ObjectId(id),
+          userId: new ObjectId(req.userId),
         });
 
         if (result.deletedCount === 0) {
@@ -107,7 +276,7 @@ async function startServer() {
 
 
     // Save or update conversation API
-    app.post("/api/conversations", async (req, res) => {
+    app.post("/api/conversations", authenticateToken, async (req, res) => {
       try {
         const { messages, conversationId } = req.body;
 
@@ -143,7 +312,10 @@ async function startServer() {
           }
 
           const result = await conversationsCollection.updateOne(
-            { _id: new ObjectId(conversationId) },
+            {
+              _id: new ObjectId(conversationId),
+              userId: new ObjectId(req.userId),
+            },
             {
               $set: {
                 messages: validMessages,
@@ -167,6 +339,7 @@ async function startServer() {
 
         // Create new conversation
         const result = await conversationsCollection.insertOne({
+          userId: new ObjectId(req.userId),
           title,
           messages: validMessages,
           createdAt: new Date(),
@@ -203,7 +376,7 @@ async function startServer() {
 
     // Chat API
         
-    app.post("/api/chat", async (req, res) => {
+    app.post("/api/chat", authenticateToken, async (req, res) => {
         try {
             const { messages } = req.body;
 

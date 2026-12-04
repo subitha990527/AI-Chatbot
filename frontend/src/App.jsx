@@ -1,6 +1,6 @@
 
 import { useState, useEffect } from "react";
-import { Send, Plus, Bot, User, Trash2, Copy, RefreshCw, Pencil } from "lucide-react";
+import { Send, Plus, Bot, User, Trash2, Copy, RefreshCw, Pencil, LogOut } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
@@ -15,6 +15,102 @@ function App() {
   const [responseCopied, setResponseCopied] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState(null);
   const [editText, setEditText] = useState("");
+
+
+    // Authentication states
+  const [token, setToken] = useState(() =>
+    localStorage.getItem("token")
+  );
+
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("user"));
+    } catch {
+      return null;
+    }
+  });
+
+  const [authMode, setAuthMode] = useState("login");
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+
+
+    // Handle login and signup
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+
+    setAuthError("");
+    setAuthLoading(true);
+
+    try {
+      const endpoint =
+        authMode === "signup" ? "signup" : "login";
+
+      const requestBody =
+        authMode === "signup"
+          ? {
+              name: authName,
+              email: authEmail,
+              password: authPassword,
+            }
+          : {
+              email: authEmail,
+              password: authPassword,
+            };
+
+      const response = await fetch(
+        `http://localhost:5000/api/auth/${endpoint}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(requestBody),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Authentication failed");
+      }
+
+      // Store login details
+      localStorage.setItem("token", data.token);
+      localStorage.setItem("user", JSON.stringify(data.user));
+
+      setToken(data.token);
+      setUser(data.user);
+
+      // Clear form
+      setAuthName("");
+      setAuthEmail("");
+      setAuthPassword("");
+
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+
+    // Handle logout
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+
+    setToken(null);
+    setUser(null);
+
+    setMessages([]);
+    setConversations([]);
+    setConversationId(null);
+    setMessage("");
+  };
 
 
   const handleCopyCode = async (code) => {
@@ -48,8 +144,15 @@ function App() {
   useEffect(() => {
     const fetchConversations = async () => {
       try {
+        if (!token) return;
+
         const response = await fetch(
-          "http://localhost:5000/api/conversations"
+          "http://localhost:5000/api/conversations",
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
 
         if (!response.ok) {
@@ -64,15 +167,20 @@ function App() {
     };
 
     fetchConversations();
-  }, []);
+  }, [token]);
 
 
   // Load a previous conversation
   const handleLoadConversation = async (id) => {
     try {
-      const response = await fetch(
-        `http://localhost:5000/api/conversations/${id}`
-      );
+        const response = await fetch(
+          `http://localhost:5000/api/conversations/${id}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
 
       if (!response.ok) {
         throw new Error("Failed to load conversation");
@@ -103,12 +211,15 @@ function App() {
     }
 
     try {
-      const response = await fetch(
-        `http://localhost:5000/api/conversations/${id}`,
-        {
-          method: "DELETE",
-        }
-      );
+        const response = await fetch(
+          `http://localhost:5000/api/conversations/${id}`,
+          {
+            method: "DELETE",
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
 
       if (!response.ok) {
         throw new Error("Failed to delete conversation");
@@ -158,6 +269,7 @@ function App() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           messages: updatedMessages.map((msg) => ({
@@ -191,6 +303,7 @@ function App() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             messages: finalMessages.map((msg) => ({
@@ -215,7 +328,12 @@ function App() {
 
       // Refresh conversation list
       const conversationsResponse = await fetch(
-        "http://localhost:5000/api/conversations"
+        "http://localhost:5000/api/conversations",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
       const conversationsData = await conversationsResponse.json();
@@ -254,6 +372,7 @@ function App() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           messages: previousMessages.map((msg) => ({
@@ -290,6 +409,7 @@ function App() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             messages: updatedMessages.map((msg) => ({
@@ -310,8 +430,17 @@ function App() {
       setConversationId(savedData.conversationId);
 
       const conversationsResponse = await fetch(
-        "http://localhost:5000/api/conversations"
+        "http://localhost:5000/api/conversations",
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
+
+      if (!conversationsResponse.ok) {
+        throw new Error("Failed to refresh conversations");
+      }
 
       const conversationsData = await conversationsResponse.json();
       setConversations(conversationsData);
@@ -362,6 +491,7 @@ function App() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             messages: updatedMessages.map((msg) => ({
@@ -414,7 +544,12 @@ function App() {
         setConversationId(savedData.conversationId);
 
         const conversationsResponse = await fetch(
-          "http://localhost:5000/api/conversations"
+          "http://localhost:5000/api/conversations",
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
 
         const conversationsData = await conversationsResponse.json();
@@ -434,6 +569,115 @@ function App() {
     setMessage("");
     setConversationId(null);
   };
+
+    // Show login or signup screen when user is not logged in
+  if (!token) {
+    return (
+      <div
+        className="min-h-screen relative flex items-center justify-center p-4 text-white bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: "url('/auth-bg.webp')" }}
+      >
+        <div className="absolute inset-0 bg-slate-950/80"></div>
+        <div className="relative z-10 w-full max-w-md bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-2xl p-8 shadow-2xl">
+
+          <div className="text-center mb-8">
+            <div className="bg-blue-600 w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4">
+              <Bot size={28} />
+            </div>
+
+            <h1 className="text-2xl font-bold">
+              AI Assistant
+            </h1>
+
+            <p className="text-slate-400 mt-2">
+              {authMode === "login"
+                ? "Welcome back! Please login to continue."
+                : "Create an account to get started."}
+            </p>
+          </div>
+
+          <form onSubmit={handleAuthSubmit} className="space-y-5">
+
+            {authMode === "signup" && (
+              <div>
+                <label className="block text-sm mb-2">Name</label>
+                <input
+                  type="text"
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  placeholder="Enter your name"
+                  required
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 outline-none focus:border-blue-500"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-sm mb-2">Email</label>
+              <input
+                type="email"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="Enter your email"
+                required
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm mb-2">Password</label>
+              <input
+                type="password"
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder="Enter your password"
+                required
+                minLength={8}
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 outline-none focus:border-blue-500"
+              />
+            </div>
+
+            {authError && (
+              <p className="text-red-400 text-sm">
+                {authError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg py-3 font-medium"
+            >
+              {authLoading
+                ? "Please wait..."
+                : authMode === "login"
+                ? "Login"
+                : "Create Account"}
+            </button>
+
+          </form>
+
+          <p className="text-center text-sm text-slate-400 mt-6">
+            {authMode === "login"
+              ? "Don't have an account?"
+              : "Already have an account?"}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode(authMode === "login" ? "signup" : "login");
+                setAuthError("");
+              }}
+              className="text-blue-400 hover:text-blue-300 ml-2"
+            >
+              {authMode === "login" ? "Sign up" : "Login"}
+            </button>
+          </p>
+
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen overflow-hidden bg-slate-950 text-white flex">
@@ -488,6 +732,21 @@ function App() {
               </div>
             )}
           </div>
+
+          <div className="mt-auto pt-4 border-t border-slate-800">
+            <div className="text-sm text-slate-400 mb-3 truncate">
+              {user?.name || user?.email}
+            </div>
+
+            <button
+              onClick={handleLogout}
+              className="w-full flex items-center gap-2 p-3 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-red-400 transition"
+            >
+              <LogOut size={18} />
+              Logout
+            </button>
+          </div>
+
       </aside>
 
       {/* Main Chat Area */}
